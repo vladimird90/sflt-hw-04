@@ -163,3 +163,106 @@ resource "local_file" "inventory" {
 
 **Решение**
 
+main2.tf:
+```
+terraform {
+    required_providers {
+        yandex = {
+            source = "yandex-cloud/yandex"
+        }
+    }
+    required_version = ">= 0.13"
+}
+
+provider "yandex" {
+    cloud_id = var.cloud_id
+    folder_id = var.folder_id
+    service_account_key_file = file("~/.key.json")
+    zone = "ru-central1-a"
+}
+
+resource "yandex_compute_instance_group" "ig-1" {
+    name = "fixed-ig-with-balancer"
+    folder_id = var.folder_id
+    service_account_id = var.sa_id
+
+    instance_template {
+        platform_id = "standard-v3"
+
+        resources {
+            cores = 2
+            memory = 1
+            core_fraction = 20
+        }
+
+        scheduling_policy {
+            preemptible = true
+        }
+
+        boot_disk {
+            initialize_params {
+                image_id = "fd8e4gcflhhc7odvbuss"
+                size = 10
+                type = "network-hdd"
+            }
+        }
+
+        network_interface {
+            network_id = "enp3r9hvdqhnteuo7o5n"
+            subnet_ids = [var.subnet_id]
+            nat = true
+        }
+
+        metadata = {
+            user-data = file("./cloud-init-2.yml")
+        }
+    }
+
+    scale_policy {
+        fixed_scale {
+            size = 2
+        }
+    }
+
+    allocation_policy {
+        zones = ["ru-central1-a"]
+    }
+
+    deploy_policy {
+        max_unavailable = 1
+        max_expansion = 0
+    }
+
+    load_balancer {
+        target_group_name = "target-group"
+    }
+}
+
+resource "yandex_lb_network_load_balancer" "nginx-lb" {
+    name = "nginx-lb"
+
+    listener {
+        name = "web"
+        port = 80
+        external_address_spec {
+            ip_version = "ipv4"
+        }
+    }
+
+    attached_target_group {
+        target_group_id = yandex_compute_instance_group.ig-1.load_balancer.0.target_group_id
+
+        healthcheck {
+            name = "http"
+
+            http_options {
+                port = 80
+                path = "/"
+            }
+        }
+    }
+}
+```
+
+![img](img/2-01.png)
+![img](img/2-02.png)
